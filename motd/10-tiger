@@ -1,0 +1,49 @@
+#!/bin/sh
+# /etc/update-motd.d/10-tiger : tiger banner + live system summary
+# Target: Ubuntu 26.04 LTS (rust-coreutils, systemd 259). Reads /proc directly
+# where possible so output does not depend on GNU vs uutils behaviour, and
+# avoids DNS lookups (hostname -f) that would stall every SSH login.
+DIR=${MOTD_TIGER_DIR:-/usr/local/share/motd-tiger}
+E=$(printf '\033')
+O="${E}[38;2;245;130;32m"; D="${E}[2m"; B="${E}[1m"; R="${E}[0m"
+
+cat "$DIR/tiger.ansi" 2>/dev/null || cat "$DIR/tiger.txt" 2>/dev/null
+
+printf '\n %s%sT I G E R%s  %s//%s  Move quiet. Watch everything. Strike once.\n\n' "$O" "$B" "$R" "$D" "$R"
+
+host=$(cat /proc/sys/kernel/hostname)
+os=$(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME")
+kern=$(uname -r)
+
+read -r up _ < /proc/uptime
+up=$(awk -v s="${up%.*}" 'BEGIN{d=int(s/86400);h=int(s%86400/3600);m=int(s%3600/60);
+  if(d)printf "%dd ",d; printf "%dh %dm",h,m}')
+
+read -r l1 l5 l15 _ < /proc/loadavg
+cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+
+mem=$(awk '/^MemTotal:/{t=$2}/^MemAvailable:/{a=$2}
+  END{u=t-a; printf "%d/%d MiB (%.0f%%)", u/1024, t/1024, u*100/t}' /proc/meminfo)
+
+disk=$(df -hP / 2>/dev/null | awk 'NR==2{print $3"/"$2" ("$5")"}')
+
+ip=$(ip -4 -o route get 192.0.2.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')
+[ -n "$ip" ] || ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+
+if users=$(loginctl list-users --no-legend 2>/dev/null); then
+  users=$(printf '%s\n' "$users" | grep -c .)
+else
+  users=$(who 2>/dev/null | awk '{print $1}' | sort -u | grep -c .)
+fi
+
+row() { printf '  %s%-8s%s %s\n' "$O" "$1" "$R" "$2"; }
+row Host   "$host"
+row OS     "${os:-unknown}  (kernel $kern)"
+row Uptime "$up"
+row Load   "$l1 $l5 $l15  ($cpus CPU)"
+row Memory "$mem"
+row Disk   "${disk:-n/a}  on /"
+row IP     "${ip:-n/a}"
+row Users  "$users logged in"
+
+printf '\n  %sAuthorized use only. Activity is logged and monitored.%s\n\n' "$D" "$R"
