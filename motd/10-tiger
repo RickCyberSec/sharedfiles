@@ -1,0 +1,30 @@
+#!/bin/sh
+# /etc/update-motd.d/10-tiger : tiger banner + live system summary
+DIR=${MOTD_TIGER_DIR:-/usr/local/share/motd-tiger}
+O='\033[38;2;245;130;32m'; D='\033[2m'; B='\033[1m'; R='\033[0m'
+
+cat "$DIR/tiger.ansi" 2>/dev/null || cat "$DIR/tiger.txt" 2>/dev/null
+
+printf "\n ${O}${B}T I G E R${R}  ${D}//${R}  Move quiet. Watch everything. Strike once.\n\n"
+
+host=$(hostname -f 2>/dev/null || hostname)
+os=$(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME")
+kern=$(uname -r)
+up=$(uptime -p 2>/dev/null | sed 's/^up //')
+load=$(cut -d' ' -f1-3 /proc/loadavg)
+mem=$(free -m | awk '/^Mem:/{printf "%d/%d MiB (%.0f%%)", $3, $2, $3*100/$2}')
+disk=$(df -h / | awk 'NR==2{print $3"/"$2" ("$5")"}')
+ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+users=$(who | wc -l)
+
+row() { printf "  ${O}%-8s${R} %s\n" "$1" "$2"; }
+row Host   "$host"
+row OS     "$os  (kernel $kern)"
+row Uptime "$up"
+row Load   "$load"
+row Memory "$mem"
+row Disk   "$disk  on /"
+row IP     "${ip:-n/a}"
+row Users  "$users logged in"
+
+printf "\n  ${D}Authorized use only. Activity is logged and monitored.${R}\n\n"
